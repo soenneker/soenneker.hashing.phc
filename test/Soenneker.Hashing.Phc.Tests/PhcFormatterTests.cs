@@ -11,6 +11,20 @@ namespace Soenneker.Hashing.Phc.Tests;
 public sealed class PhcFormatterTests
 {
     [Test]
+    public async ValueTask Parameter_names_must_be_unique_across_the_stack_buffer_boundary(CancellationToken cancellationToken)
+    {
+        const string prefix = "$example$a=1,b=2,c=3,d=4,e=5,f=6,g=7,h=8,i=9";
+        await Assert.That(PhcFormatter.IsValid(prefix)).IsTrue();
+        await Assert.That(PhcFormatter.Parse(prefix).ToString()).IsEqualTo(prefix);
+
+        foreach (string invalid in new[] { prefix + ",a=10", prefix + ",i=10", prefix + ",", prefix + "$salt$!" })
+        {
+            await Assert.That(PhcFormatter.IsValid(invalid)).IsFalse();
+            await Assert.That(PhcFormatter.TryParse(invalid, out _)).IsFalse();
+        }
+    }
+
+    [Test]
     public async ValueTask IsValid_identifies_valid_and_invalid_values(CancellationToken cancellationToken)
     {
         await Assert.That(PhcFormatter.IsValid("$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YW5kYWZha2VoYXNo")).IsTrue();

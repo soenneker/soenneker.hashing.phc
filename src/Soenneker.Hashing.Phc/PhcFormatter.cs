@@ -15,7 +15,7 @@ public static class PhcFormatter
     /// </summary>
     /// <param name="value">The value to validate.</param>
     /// <returns><see langword="true"/> when the value is a valid PHC string; otherwise, <see langword="false"/>.</returns>
-    public static bool IsValid(string? value) => TryParse(value, out _);
+    public static bool IsValid(string? value) => TryParseCore(value, false, out _);
 
     /// <summary>
     /// Parses a PHC string.
@@ -39,7 +39,9 @@ public static class PhcFormatter
     /// <param name="value">The PHC string to parse.</param>
     /// <param name="result">The parsed PHC value when successful.</param>
     /// <returns><see langword="true"/> when parsing succeeds; otherwise, <see langword="false"/>.</returns>
-    public static bool TryParse(string? value, out PhcString? result)
+    public static bool TryParse(string? value, out PhcString? result) => TryParseCore(value, true, out result);
+
+    private static bool TryParseCore(string? value, bool materialize, out PhcString? result)
     {
         result = null;
 
@@ -54,7 +56,7 @@ public static class PhcFormatter
 
         var index = 2;
         int? version = null;
-        List<PhcParameter>? parameters = null;
+        PhcParameter[] parameters = [];
 
         if (index < fieldCount && text[fields[index]].StartsWith("v=", StringComparison.Ordinal))
         {
@@ -65,37 +67,97 @@ public static class PhcFormatter
             index++;
         }
 
-        if (index < fieldCount && text[fields[index]].Contains('='))
-        {
-            ReadOnlySpan<char> parameterText = text[fields[index]];
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            parameters = new List<PhcParameter>();
-            foreach (Range range in parameterText.Split(','))
-            {
-                ReadOnlySpan<char> pair = parameterText[range];
-                int separator = pair.IndexOf('=');
-                if (separator <= 0 || separator == pair.Length - 1)
-                    return false;
-
-                ReadOnlySpan<char> name = pair[..separator];
-                ReadOnlySpan<char> parameterValue = pair[(separator + 1)..];
-                if (!IsName(name) || !IsValue(parameterValue))
-                    return false;
-
-                string nameString = name.ToString();
-                if (!names.Add(nameString))
-                    return false;
-                parameters.Add(new PhcParameter(nameString, parameterValue.ToString()));
-            }
+        bool hasParameters = index < fieldCount && text[fields[index]].Contains('=');
+        int parameterIndex = index;
+        if (hasParameters)
             index++;
-        }
 
-        string? salt = index < fieldCount ? text[fields[index++]].ToString() : null;
-        string? hash = index < fieldCount ? text[fields[index++]].ToString() : null;
-        if (index != fieldCount || (salt is not null && !IsValue(salt)) || (hash is not null && !IsValue(hash)))
+        int dataCount = fieldCount - index;
+        if (dataCount > 2 || (dataCount >= 1 && !IsValue(text[fields[index]])) ||
+            (dataCount == 2 && !IsValue(text[fields[index + 1]])))
             return false;
 
-        result = new PhcString(text[fields[1]].ToString(), version, parameters, salt, hash);
+        if (hasParameters && !TryReadParameters(text[fields[parameterIndex]], materialize, out parameters))
+            return false;
+
+        if (materialize)
+        {
+            string? salt = dataCount >= 1 ? text[fields[index]].ToString() : null;
+            string? hash = dataCount == 2 ? text[fields[index + 1]].ToString() : null;
+            result = new PhcString(text[fields[1]].ToString(), version, salt, hash, parameters);
+        }
+
+        return true;
+    }
+
+    private static bool TryReadParameters(ReadOnlySpan<char> text, bool materialize, out PhcParameter[] parameters)
+    {
+        parameters = [];
+        // Keep common parameter lists on the stack. Bound duplicate comparisons for longer lists.
+        Span<Range> names = stackalloc Range[8];
+        HashSet<string>? overflow = null;
+        int count = 0;
+        foreach (Range range in text.Split(','))
+        {
+            ReadOnlySpan<char> pair = text[range];
+            int separator = pair.IndexOf('=');
+            if (separator <= 0 || !IsName(pair[..separator]) || !IsValue(pair[(separator + 1)..]))
+                return false;
+
+            ReadOnlySpan<char> name = pair[..separator];
+            if (count < names.Length)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    if (name.SequenceEqual(text[names[i]]))
+                        return false;
+                }
+
+                int start = range.Start.Value;
+                names[count] = start..(start + separator);
+            }
+            else
+            {
+                if (overflow is null)
+                {
+                    overflow = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (Range prior in names)
+                        overflow.Add(text[prior].ToString());
+                }
+
+                if (!overflow.Add(name.ToString()))
+                    return false;
+            }
+            count++;
+        }
+
+        if (!materialize)
+            return true;
+
+        parameters = new PhcParameter[count];
+        if (overflow is null)
+        {
+            // Each value ends just before the following name, or at the end of the field.
+            for (int i = 0; i < count; i++)
+            {
+                int start = names[i].End.Value + 1;
+                int end = i + 1 < count ? names[i + 1].Start.Value - 1 : text.Length;
+                parameters[i] = new PhcParameter(text[names[i]].ToString(), text[start..end].ToString());
+            }
+            return true;
+        }
+
+        var lookup = overflow.GetAlternateLookup<ReadOnlySpan<char>>();
+        int position = 0;
+        foreach (Range range in text.Split(','))
+        {
+            ReadOnlySpan<char> pair = text[range];
+            int separator = pair.IndexOf('=');
+            if (!lookup.TryGetValue(pair[..separator], out string? name))
+                return false;
+            parameters[position++] = new PhcParameter(name, pair[(separator + 1)..].ToString());
+        }
+
         return true;
     }
 

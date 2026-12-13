@@ -35,6 +35,16 @@ public sealed class PhcString
     /// </summary>
     public string? Hash { get; }
 
+    // The parser owns the array and has already validated every component.
+    internal PhcString(string identifier, int? version, string? salt, string? hash, PhcParameter[] validatedParameters)
+    {
+        Identifier = identifier;
+        Version = version;
+        _parameters = validatedParameters;
+        Salt = salt;
+        Hash = hash;
+    }
+
     /// <summary>
     /// Creates a PHC value.
     /// </summary>

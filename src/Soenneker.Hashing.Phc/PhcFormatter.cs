@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Globalization;
 using Soenneker.Utils.PooledStringBuilders;
@@ -283,18 +284,9 @@ public static class PhcFormatter
         return true;
     }
 
-    private static bool IsValue(ReadOnlySpan<char> value)
-    {
-        if (value.IsEmpty)
-            return false;
+    private static readonly SearchValues<char> _valueCharacters =
+        SearchValues.Create("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/+.-");
 
-        foreach (char character in value)
-        {
-            bool alphanumeric = character is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9';
-            if (!alphanumeric && character is not ('/' or '+' or '.' or '-'))
-                return false;
-        }
-
-        return true;
-    }
+    private static bool IsValue(ReadOnlySpan<char> value) =>
+        !value.IsEmpty && !value.ContainsAnyExcept(_valueCharacters);
 }

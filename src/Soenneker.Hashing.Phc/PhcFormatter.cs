@@ -166,7 +166,7 @@ public static class PhcFormatter
     {
         ArgumentNullException.ThrowIfNull(value);
 
-        var builder = new PooledStringBuilder(128);
+        var builder = new PooledStringBuilder(stackalloc char[128]);
         try
         {
             Append(value, ref builder);
@@ -189,7 +189,7 @@ public static class PhcFormatter
     {
         ArgumentNullException.ThrowIfNull(value);
 
-        var builder = new PooledStringBuilder(128);
+        var builder = new PooledStringBuilder(stackalloc char[128]);
         try
         {
             Append(value, ref builder);
@@ -221,15 +221,16 @@ public static class PhcFormatter
             builder.Append(version);
         }
 
-        if (value.Parameters.Count > 0)
+        ReadOnlySpan<PhcParameter> parameters = value.ParameterSpan;
+        if (!parameters.IsEmpty)
         {
             builder.Append('$');
-            for (var i = 0; i < value.Parameters.Count; i++)
+            for (var i = 0; i < parameters.Length; i++)
             {
                 if (i > 0)
                     builder.Append(',');
 
-                PhcParameter parameter = value.Parameters[i];
+                PhcParameter parameter = parameters[i];
                 builder.Append(parameter.Name);
                 builder.Append('=');
                 builder.Append(parameter.Value);

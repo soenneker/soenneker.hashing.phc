@@ -25,6 +25,8 @@ public sealed class PhcString
     /// </summary>
     public IReadOnlyList<PhcParameter> Parameters => _parameters;
 
+    internal ReadOnlySpan<PhcParameter> ParameterSpan => _parameters;
+
     /// <summary>
     /// Gets the optional encoded salt.
     /// </summary>
@@ -71,15 +73,24 @@ public sealed class PhcString
             throw new ArgumentException("A PHC hash cannot be specified without a salt.", nameof(hash));
 
         _parameters = parameters is null ? [] : [.. parameters];
-        HashSet<string>? names = _parameters.Length > 1 ? new HashSet<string>(_parameters.Length, StringComparer.Ordinal) : null;
+        HashSet<string>? names = _parameters.Length > 8 ? new HashSet<string>(_parameters.Length, StringComparer.Ordinal) : null;
 
         for (var i = 0; i < _parameters.Length; i++)
         {
             PhcFormatter.ValidateParameter(_parameters[i], nameof(parameters));
 
-            if (names is not null && !names.Add(_parameters[i].Name))
+            string name = _parameters[i].Name;
+            if (names is not null ? !names.Add(name) : ContainsName(_parameters.AsSpan(0, i), name))
                 throw new ArgumentException($"The PHC parameter '{_parameters[i].Name}' is duplicated.", nameof(parameters));
         }
+    }
+
+    private static bool ContainsName(ReadOnlySpan<PhcParameter> parameters, string name)
+    {
+        foreach (PhcParameter parameter in parameters)
+            if (parameter.Name == name)
+                return true;
+        return false;
     }
 
     /// <summary>
